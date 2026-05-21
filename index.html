@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RCN London · Live Chat Command Centre</title>
+  <script src="https://apis.google.com/js/api.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --navy: #0a1628;
+      --navy-mid: #0e1f3d;
+      --navy-light: #142952;
+      --gold: #c9a84c;
+      --gold-light: #e8c96b;
+      --teal: #4ecdc4;
+      --red: #e74c3c;
+      --green: #2ecc71;
+      --purple: #9b59b6;
+      --orange: #e67e22;
+      --text: #ffffff;
+      --text-dim: #a8b8d4;
+      --border: rgba(255,255,255,0.08);
+    }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--navy); color:var(--text); height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+
+    /* ── HEADER ── */
+    header {
+      background:rgba(10,22,40,0.95);
+      border-bottom:1px solid var(--border);
+      padding:0.7rem 1.4rem;
+      display:flex; align-items:center; gap:1rem; flex-shrink:0;
+      backdrop-filter:blur(10px);
+    }
+    .logo { font-size:1rem; font-weight:800; color:var(--gold); letter-spacing:0.04em; white-space:nowrap; }
+    .logo-sub { font-size:0.65rem; color:var(--text-dim); letter-spacing:0.1em; text-transform:uppercase; }
+    .header-sep { width:1px; height:32px; background:var(--border); }
+    #broadcast-select {
+      flex:1; min-width:0;
+      background:var(--navy-light); border:1px solid var(--border);
+      color:var(--text); padding:0.4rem 0.7rem; border-radius:6px;
+      font-size:0.82rem; cursor:pointer; max-width:340px;
+    }
+    #broadcast-select:disabled { opacity:0.4; cursor:not-allowed; }
+    .header-status {
+      font-size:0.72rem; color:var(--text-dim);
+      display:flex; align-items:center; gap:0.4rem; white-space:nowrap;
+    }
+    .dot { width:8px; height:8px; border-radius:50%; background:#555; flex-shrink:0; }
+    .dot.live { background:var(--red); box-shadow:0 0 6px var(--red); animation:pulse 1.5s infinite; }
+    .dot.connected { background:var(--green); }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+    #auth-btn {
+      padding:0.45rem 1rem; border-radius:6px; border:none; cursor:pointer;
+      font-size:0.82rem; font-weight:700; white-space:nowrap;
+      background:linear-gradient(135deg,var(--gold),var(--gold-light));
+      color:var(--navy); transition:all 0.2s;
+    }
+    #auth-btn:hover { transform:translateY(-1px); box-shadow:0 4px 14px rgba(201,168,76,0.35); }
+    #auth-btn.signout { background:rgba(255,255,255,0.08); color:var(--text-dim); }
+
+    /* ── MAIN LAYOUT ── */
+    .main { display:flex; flex:1; overflow:hidden; gap:0; }
+
+    /* ── CHAT PANEL ── */
+    .chat-panel {
+      width:360px; flex-shrink:0;
+      border-right:1px solid var(--border);
+      display:flex; flex-direction:column;
+      background:var(--navy);
+    }
+    .panel-header {
+      padding:0.7rem 1rem;
+      border-bottom:1px solid var(--border);
+      display:flex; align-items:center; justify-content:space-between;
+      flex-shrink:0;
+    }
+    .panel-title { font-size:0.75rem; text-transform:uppercase; letter-spacing:0.1em; color:var(--text-dim); font-weight:600; }
+    #chat-count { font-size:0.7rem; color:var(--text-dim); background:rgba(255,255,255,0.06); padding:0.15rem 0.5rem; border-radius:1rem; }
+    #chat-feed {
+      flex:1; overflow-y:auto; padding:0.6rem;
+      display:flex; flex-direction:column; gap:0.4rem;
+    }
+    #chat-feed::-webkit-scrollbar { width:4px; }
+    #chat-feed::-webkit-scrollbar-track { background:transparent; }
+    #chat-feed::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.1); border-radius:2px; }
+    .chat-msg {
+      background:var(--navy-mid); border:1px solid var(--border);
+      border-radius:8px; padding:0.55rem 0.7rem;
+      font-size:0.8rem; line-height:1.5;
+      animation:fadeIn 0.3s ease;
+    }
+    @keyframes fadeIn { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+    .chat-msg.prayer {
+      border-color:rgba(155,89,182,0.5);
+      background:rgba(155,89,182,0.1);
+    }
+    .chat-msg.new-visitor {
+      border-color:rgba(78,205,196,0.5);
+      background:rgba(78,205,196,0.08);
+    }
+    .chat-msg.own {
+      border-color:rgba(201,168,76,0.4);
+      background:rgba(201,168,76,0.07);
+    }
+    .msg-author { font-weight:700; font-size:0.72rem; margin-bottom:0.2rem; }
+    .msg-author.owner-label { color:var(--gold); }
+    .msg-text { color:#d0dced; }
+    .msg-badge {
+      display:inline-block; font-size:0.6rem; padding:0.1rem 0.4rem;
+      border-radius:1rem; margin-left:0.4rem; font-weight:700;
+      text-transform:uppercase; letter-spacing:0.06em;
+    }
+    .badge-prayer { background:rgba(155,89,182,0.3); color:#c39bd3; }
+    .badge-new { background:rgba(78,205,196,0.2); color:var(--teal); }
+    .msg-actions { margin-top:0.4rem; display:flex; gap:0.4rem; }
+    .msg-action-btn {
+      font-size:0.65rem; padding:0.2rem 0.5rem; border-radius:4px; border:none;
+      cursor:pointer; font-weight:600; background:rgba(255,255,255,0.07);
+      color:var(--text-dim); transition:all 0.15s;
+    }
+    .msg-action-btn:hover { background:rgba(255,255,255,0.14); color:var(--text); }
+    .empty-state {
+      flex:1; display:flex; flex-direction:column;
+      align-items:center; justify-content:center;
+      color:var(--text-dim); font-size:0.82rem; text-align:center;
+      gap:0.6rem; padding:2rem;
+    }
+    .empty-icon { font-size:2rem; opacity:0.4; }
+
+    /* ── TEMPLATES PANEL ── */
+    .templates-panel {
+      flex:1; overflow-y:auto; padding:1rem;
+      display:flex; flex-direction:column; gap:0.8rem;
+    }
+    .templates-panel::-webkit-scrollbar { width:4px; }
+    .templates-panel::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.08); border-radius:2px; }
+
+    .phase-block { border-radius:10px; overflow:hidden; border:1px solid var(--border); }
+    .phase-header {
+      padding:0.65rem 1rem;
+      display:flex; align-items:center; gap:0.6rem;
+      cursor:pointer; user-select:none;
+      font-size:0.8rem; font-weight:700; letter-spacing:0.04em;
+      transition:background 0.2s;
+    }
+    .phase-header:hover { filter:brightness(1.1); }
+    .phase-icon { font-size:1rem; }
+    .phase-name { flex:1; }
+    .phase-chevron { font-size:0.7rem; color:rgba(255,255,255,0.4); transition:transform 0.2s; }
+    .phase-block.open .phase-chevron { transform:rotate(180deg); }
+    .phase-body { display:none; padding:0.5rem; background:rgba(0,0,0,0.2); }
+    .phase-block.open .phase-body { display:flex; flex-direction:column; gap:0.4rem; }
+
+    .template-btn {
+      width:100%; text-align:left;
+      background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.07);
+      color:var(--text); border-radius:7px; padding:0.65rem 0.85rem;
+      font-size:0.8rem; line-height:1.5; cursor:pointer;
+      transition:all 0.2s; position:relative;
+    }
+    .template-btn:hover { background:rgba(255,255,255,0.09); border-color:rgba(255,255,255,0.15); }
+    .template-btn.posting { opacity:0.5; pointer-events:none; }
+    .template-btn .has-placeholder {
+      font-size:0.62rem; color:var(--gold);
+      position:absolute; top:6px; right:8px;
+      background:rgba(201,168,76,0.12); border:1px solid rgba(201,168,76,0.25);
+      padding:0.1rem 0.4rem; border-radius:3px; font-weight:700;
+    }
+    .sent-flash {
+      position:absolute; inset:0; border-radius:7px;
+      background:rgba(46,204,113,0.15); border:1px solid rgba(46,204,113,0.4);
+      display:flex; align-items:center; justify-content:center;
+      font-size:0.75rem; font-weight:700; color:var(--green);
+      animation:flashOut 1.2s ease forwards;
+    }
+    @keyframes flashOut { 0%{opacity:1} 80%{opacity:1} 100%{opacity:0} }
+
+    /* ── CUSTOM MESSAGE ── */
+    .custom-block {
+      background:var(--navy-mid); border:1px solid var(--border);
+      border-radius:10px; padding:0.8rem;
+    }
+    .custom-label { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.1em; color:var(--text-dim); margin-bottom:0.5rem; font-weight:600; }
+    .custom-row { display:flex; gap:0.5rem; }
+    #custom-input {
+      flex:1; background:rgba(255,255,255,0.05); border:1px solid var(--border);
+      color:var(--text); padding:0.5rem 0.7rem; border-radius:6px;
+      font-size:0.82rem; font-family:inherit; resize:none;
+    }
+    #custom-input:focus { outline:none; border-color:rgba(201,168,76,0.4); }
+    #custom-send {
+      padding:0.5rem 1rem; background:var(--gold); color:var(--navy);
+      border:none; border-radius:6px; font-weight:800; font-size:0.82rem;
+      cursor:pointer; white-space:nowrap; transition:all 0.2s;
+    }
+    #custom-send:hover { background:var(--gold-light); }
+    #custom-send:disabled { opacity:0.4; cursor:not-allowed; }
+
+    /* ── SETUP MODAL ── */
+    .modal-backdrop {
+      position:fixed; inset:0;
+      background:rgba(0,0,0,0.7); backdrop-filter:blur(6px);
+      z-index:200; display:flex; align-items:center; justify-content:center;
+      padding:1rem;
+    }
+    .modal-backdrop.hidden { display:none; }
+    .modal {
+      background:var(--navy-mid); border:1px solid rgba(201,168,76,0.25);
+      border-radius:16px; padding:2rem; max-width:520px; width:100%;
+      box-shadow:0 30px 80px rgba(0,0,0,0.5);
+    }
+    .modal h2 { font-size:1.2rem; color:var(--gold); margin-bottom:0.4rem; }
+    .modal p { font-size:0.85rem; color:var(--text-dim); line-height:1.7; margin-bottom:1.2rem; }
+    .setup-steps { margin-bottom:1.4rem; }
+    .step {
+      display:flex; gap:0.8rem; margin-bottom:0.8rem;
+      font-size:0.82rem; color:var(--text-dim); line-height:1.6;
+    }
+    .step-num {
+      width:22px; height:22px; border-radius:50%;
+      background:rgba(201,168,76,0.15); border:1px solid rgba(201,168,76,0.3);
+      color:var(--gold); font-size:0.7rem; font-weight:800;
+      display:flex; align-items:center; justify-content:center; flex-shrink:0;
+      margin-top:1px;
+    }
+    .step a { color:var(--teal); }
+    .modal label { font-size:0.75rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-dim); display:block; margin-bottom:0.4rem; }
+    .modal input {
+      width:100%; background:rgba(255,255,255,0.05); border:1px solid var(--border);
+      color:var(--text); padding:0.6rem 0.8rem; border-radius:7px;
+      font-size:0.85rem; margin-bottom:1rem;
+    }
+    .modal input:focus { outline:none; border-color:rgba(201,168,76,0.5); }
+    .modal-btn {
+      width:100%; padding:0.75rem; background:linear-gradient(135deg,var(--gold),var(--gold-light));
+      color:var(--navy); border:none; border-radius:8px; font-weight:800;
+      font-size:0.9rem; cursor:pointer; transition:all 0.2s;
+    }
+    .modal-btn:hover { transform:translateY(-1px); box-shadow:0 6px 20px rgba(201,168,76,0.3); }
+    .modal-note { font-size:0.72rem; color:rgba(255,255,255,0.25); text-align:center; margin-top:0.8rem; line-height:1.6; }
+
+    /* ── PLACEHOLDER MODAL ── */
+    #placeholder-modal .modal { border-color:rgba(78,205,196,0.25); }
+    #placeholder-modal h2 { color:var(--teal); }
+    .preview-box {
+      background:rgba(255,255,255,0.04); border:1px solid var(--border);
+      border-radius:7px; padding:0.8rem; font-size:0.82rem; line-height:1.6;
+      color:#d0dced; margin-bottom:1rem; white-space:pre-wrap; word-break:break-word;
+    }
+    .placeholder-field { margin-bottom:0.8rem; }
+    .ph-row { display:flex; gap:0.5rem; margin-bottom:0.5rem; }
+    .ph-row input {
+      margin-bottom:0; flex:1;
+    }
+    .modal-actions { display:flex; gap:0.6rem; }
+    .modal-cancel {
+      flex:1; padding:0.65rem; background:rgba(255,255,255,0.07);
+      color:var(--text-dim); border:1px solid var(--border); border-radius:7px;
+      font-weight:700; font-size:0.85rem; cursor:pointer;
+    }
+    .modal-send {
+      flex:2; padding:0.65rem; background:linear-gradient(135deg,var(--teal),#3ab5ac);
+      color:var(--navy); border:none; border-radius:7px;
+      font-weight:800; font-size:0.85rem; cursor:pointer;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══ SETUP MODAL ══ -->
+<div class="modal-backdrop" id="setup-modal">
+  <div class="modal">
+    <h2>⚙️ First-Time Setup</h2>
+    <p>To connect to YouTube Live Chat, you need a Google API Client ID. This takes about 5 minutes to set up once.</p>
+    <div class="setup-steps">
+      <div class="step"><div class="step-num">1</div><div>Go to <a href="https://console.cloud.google.com" target="_blank">console.cloud.google.com</a> and create a new project (e.g. "RCN Command Centre")</div></div>
+      <div class="step"><div class="step-num">2</div><div>In the left menu go to <strong>APIs &amp; Services → Library</strong> and enable <strong>YouTube Data API v3</strong></div></div>
+      <div class="step"><div class="step-num">3</div><div>Go to <strong>APIs &amp; Services → Credentials → Create Credentials → OAuth 2.0 Client ID</strong>. Choose <strong>Web Application</strong>.</div></div>
+      <div class="step"><div class="step-num">4</div><div>Under <strong>Authorised JavaScript origins</strong> add the URL you're opening this file from (e.g. <code>http://localhost</code> or your GitHub Pages URL)</div></div>
+      <div class="step"><div class="step-num">5</div><div>Copy the <strong>Client ID</strong> and paste it below.</div></div>
+    </div>
+    <label for="client-id-input">Your Google OAuth Client ID</label>
+    <input type="text" id="client-id-input" placeholder="1234567890-abc123.apps.googleusercontent.com" />
+    <button class="modal-btn" onclick="saveClientId()">Save &amp; Connect</button>
+    <div class="modal-note">Your Client ID is saved locally in your browser only. It is never sent anywhere.</div>
+  </div>
+</div>
+
+<!-- ══ PLACEHOLDER MODAL ══ -->
+<div class="modal-backdrop hidden" id="placeholder-modal">
+  <div class="modal">
+    <h2>✏️ Fill In Details</h2>
+    <p>This template has fields that need filling in before posting.</p>
+    <div class="preview-box" id="ph-preview"></div>
+    <div id="ph-fields"></div>
+    <div class="modal-actions">
+      <button class="modal-cancel" onclick="closePlaceholderModal()">Cancel</button>
+      <button class="modal-send" onclick="confirmPost()">Post to Chat →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ HEADER ══ -->
+<header>
+  <div>
+    <div class="logo">RCN London</div>
+    <div class="logo-sub">Live Chat Command Centre</div>
+  </div>
+  <div class="header-sep"></div>
+  <select id="broadcast-select" disabled onchange="selectBroadcast(this.value)">
+    <option value="">— Select Live Stream —</option>
+  </select>
+  <div class="header-status">
+    <div class="dot" id="status-dot"></div>
+    <span id="status-text">Not connected</span>
+  </div>
+  <button id="auth-btn" onclick="handleAuth()">Connect YouTube</button>
+  <button style="padding:0.4rem 0.7rem;background:rgba(255,255,255,0.06);border:1px solid var(--border);color:var(--text-dim);border-radius:6px;font-size:0.72rem;cursor:pointer;" onclick="showSetup()" title="API Settings">⚙️</button>
+</header>
+
+<!-- ══ MAIN ══ -->
+<div class="main">
+
+  <!-- Chat Feed -->
+  <div class="chat-panel">
+    <div class="panel-header">
+      <span class="panel-title">Live Chat</span>
+      <span id="chat-count">0 messages</span>
+    </div>
+    <div id="chat-feed">
+      <div class="empty-state">
+        <div class="empty-icon">💬</div>
+        <div>Connect to YouTube and<br>select a live stream to see chat</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Templates -->
+  <div class="templates-panel" id="templates-panel">
+    <!-- Phases rendered by JS -->
+    <div class="custom-block">
+      <div class="custom-label">Custom Message</div>
+      <div class="custom-row">
+        <textarea id="custom-input" rows="2" placeholder="Type a custom comment…"></textarea>
+        <button id="custom-send" onclick="postCustom()" disabled>Post</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+// TEMPLATE DATA
+// ─────────────────────────────────────────────
+const TEMPLATES = [
+  {
+    phase: 'Welcome & Pre-Service', icon: '👋',
+    color: '#4ecdc4', bg: 'rgba(78,205,196,0.12)',
+    items: [
+      'Welcome Church Family! 👋 Let us know where you are watching from in the chat today.',
+      'Good morning everyone! Make yourselves comfortable. We\'ll be starting in about 10 minutes.',
+      'Hey everyone! Media team here. If you\'re new with us today, drop a Comment below so we can officially welcome you to the family! ❤',
+      'Welcome to our [Date e.g. Sunday 25 May] livestream! Feel free to drop any prayer requests in the chat during the service, and our team will pray over them.',
+    ]
+  },
+  {
+    phase: 'Opening & Worship', icon: '🙌',
+    color: '#9b59b6', bg: 'rgba(155,89,182,0.12)',
+    items: [
+      'Enter His gates with thanksgiving and his courts with praise! Let\'s lift our voices together from wherever you are watching.',
+      'If you need the lyrics, you can follow along on our worship slides. Let us know how God is speaking to you today!',
+      'If you have a specific prayer request today, please drop it in the chat or DM us directly. We would love to pray for you 🙏',
+    ]
+  },
+  {
+    phase: 'Sermon / Message', icon: '📖',
+    color: '#c9a84c', bg: 'rgba(201,168,76,0.12)',
+    items: [
+      'Such a powerful message today! What is one takeaway God is highlighting to you right now? Let us know in the chat.',
+      'If you want to follow along with the scripture, the passage today is [Scripture Reference e.g. John 3:16].',
+    ]
+  },
+  {
+    phase: 'Offering & Giving', icon: '💝',
+    color: '#e67e22', bg: 'rgba(230,126,34,0.12)',
+    items: [
+      'Thank you for your continued generosity! You can give your tithes and offerings securely online at [Giving Link].',
+      'As a reminder, you can give online. Sort code: [Sort Code] · Account No: [Account Number]. Thank you for supporting Remnant Christian Network London.',
+    ]
+  },
+  {
+    phase: 'Moderation & Tech Help', icon: '🛡️',
+    color: '#e74c3c', bg: 'rgba(231,76,60,0.12)',
+    items: [
+      '🔊 Audio Check: Is anyone else having trouble with the sound, or is it working fine for you? Let us know!',
+      'If your video is lagging or freezing, try refreshing your browser or lowering the playback quality to 720p. That usually fixes it!',
+      'Hi [Username], we want to keep our church chat a safe, encouraging, and respectful space for everyone. Please keep comments family-friendly. Thank you! 🙏',
+    ]
+  },
+  {
+    phase: 'Closing & Community', icon: '🌟',
+    color: '#2ecc71', bg: 'rgba(46,204,113,0.12)',
+    items: [
+      'Thanks for worshipping with us today! We can\'t wait to see you next week. Don\'t forget to like and subscribe to our channel for more updates.',
+      'Thank you so much for joining us today! God bless you, and we\'ll see you next time. 🙏❤',
+    ]
+  },
+];
+
+// ─────────────────────────────────────────────
+// STATE
+// ─────────────────────────────────────────────
+let CLIENT_ID = localStorage.getItem('rcn_client_id') || '';
+let accessToken = null;
+let tokenClient = null;
+let liveChatId = null;
+let nextPageToken = null;
+let pollTimer = null;
+let messageCount = 0;
+let pendingText = null;
+let seenIds = new Set();
+let channelName = '';
+
+// ─────────────────────────────────────────────
+// INIT
+// ─────────────────────────────────────────────
+window.onload = () => {
+  renderTemplates();
+  if (!CLIENT_ID) {
+    document.getElementById('setup-modal').classList.remove('hidden');
+  } else {
+    initGIS();
+  }
+};
+
+function saveClientId() {
+  const val = document.getElementById('client-id-input').value.trim();
+  if (!val) return alert('Please enter your Client ID.');
+  CLIENT_ID = val;
+  localStorage.setItem('rcn_client_id', val);
+  document.getElementById('setup-modal').classList.add('hidden');
+  initGIS();
+}
+
+function showSetup() {
+  document.getElementById('client-id-input').value = CLIENT_ID;
+  document.getElementById('setup-modal').classList.remove('hidden');
+}
+
+// ─────────────────────────────────────────────
+// GOOGLE IDENTITY SERVICES
+// ─────────────────────────────────────────────
+function initGIS() {
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID,
+    scope: 'https://www.googleapis.com/auth/youtube',
+    callback: (resp) => {
+      if (resp.error) { setStatus('Auth error', false); return; }
+      accessToken = resp.access_token;
+      document.getElementById('auth-btn').textContent = 'Sign Out';
+      document.getElementById('auth-btn').classList.add('signout');
+      setStatus('Authenticated', true);
+      fetchBroadcasts();
+      document.getElementById('custom-send').disabled = false;
+    },
+  });
+}
+
+function handleAuth() {
+  if (accessToken) {
+    google.accounts.oauth2.revoke(accessToken, () => {});
+    accessToken = null;
+    liveChatId = null;
+    stopPolling();
+    document.getElementById('auth-btn').textContent = 'Connect YouTube';
+    document.getElementById('auth-btn').classList.remove('signout');
+    document.getElementById('broadcast-select').innerHTML = '<option value="">— Select Live Stream —</option>';
+    document.getElementById('broadcast-select').disabled = true;
+    document.getElementById('custom-send').disabled = true;
+    setStatus('Not connected', false);
+    showEmptyChat('Connect to YouTube and select a live stream to see chat');
+  } else {
+    if (!CLIENT_ID) { showSetup(); return; }
+    tokenClient.requestAccessToken({ prompt: '' });
+  }
+}
+
+// ─────────────────────────────────────────────
+// BROADCASTS
+// ─────────────────────────────────────────────
+async function fetchBroadcasts() {
+  setStatus('Fetching streams…', true);
+  const url = `https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet,status&broadcastStatus=all&broadcastType=all&maxResults=10`;
+  const res = await apiFetch(url);
+  const items = res.items || [];
+
+  // Prefer active, then upcoming
+  const active = items.filter(i => i.status.lifeCycleStatus === 'live');
+  const upcoming = items.filter(i => ['ready','created','testStarting','testing'].includes(i.status.lifeCycleStatus));
+  const all = [...active, ...upcoming];
+
+  const sel = document.getElementById('broadcast-select');
+  sel.innerHTML = '<option value="">— Select Live Stream —</option>';
+  all.forEach(b => {
+    const opt = document.createElement('option');
+    opt.value = b.snippet.liveChatId || '';
+    opt.textContent = b.snippet.title + (b.status.lifeCycleStatus === 'live' ? ' 🔴 LIVE' : ' 🟡 Upcoming');
+    sel.appendChild(opt);
+  });
+  sel.disabled = false;
+
+  // Auto-select if only one live stream
+  if (active.length === 1 && active[0].snippet.liveChatId) {
+    sel.value = active[0].snippet.liveChatId;
+    selectBroadcast(active[0].snippet.liveChatId);
+  } else {
+    setStatus('Select a stream', true);
+  }
+
+  if (all.length === 0) {
+    sel.innerHTML = '<option value="">— No active streams found —</option>';
+    setStatus('No streams found', false);
+  }
+}
+
+function selectBroadcast(chatId) {
+  if (!chatId) return;
+  liveChatId = chatId;
+  seenIds.clear();
+  messageCount = 0;
+  nextPageToken = null;
+  showEmptyChat('Loading chat…');
+  stopPolling();
+  fetchChatMessages();
+  pollTimer = setInterval(fetchChatMessages, 5000);
+  setStatus('Live · polling', true, true);
+}
+
+// ─────────────────────────────────────────────
+// CHAT POLLING
+// ─────────────────────────────────────────────
+async function fetchChatMessages() {
+  if (!liveChatId || !accessToken) return;
+  let url = `https://www.googleapis.com/youtube/v3/liveChat/messages?liveChatId=${liveChatId}&part=snippet,authorDetails&maxResults=200`;
+  if (nextPageToken) url += `&pageToken=${nextPageToken}`;
+
+  const res = await apiFetch(url);
+  if (!res || !res.items) return;
+
+  nextPageToken = res.nextPageToken;
+
+  const feed = document.getElementById('chat-feed');
+  const wasEmpty = feed.querySelector('.empty-state');
+  if (wasEmpty) feed.innerHTML = '';
+
+  const newMsgs = res.items.filter(m => !seenIds.has(m.id));
+  newMsgs.forEach(m => {
+    seenIds.add(m.id);
+    messageCount++;
+    const el = buildMsgEl(m);
+    feed.appendChild(el);
+  });
+
+  if (newMsgs.length > 0) {
+    feed.scrollTop = feed.scrollHeight;
+    document.getElementById('chat-count').textContent = messageCount + ' messages';
+  }
+}
+
+function buildMsgEl(m) {
+  const author = m.authorDetails.displayName;
+  const text = m.snippet.displayMessage || '';
+  const isOwner = m.authorDetails.isChatOwner || m.authorDetails.isChatModerator;
+  const isPrayer = /\b(pray|prayer|please pray|pray for|praying)\b/i.test(text);
+  const isNew = /\b(new here|first time|just found|just joined|new to)\b/i.test(text);
+
+  const div = document.createElement('div');
+  div.className = 'chat-msg' + (isPrayer ? ' prayer' : '') + (isNew ? ' new-visitor' : '') + (isOwner ? ' own' : '');
+
+  const authorEl = document.createElement('div');
+  authorEl.className = 'msg-author' + (isOwner ? ' owner-label' : '');
+  authorEl.innerHTML = author
+    + (isPrayer ? '<span class="msg-badge badge-prayer">🙏 Prayer</span>' : '')
+    + (isNew ? '<span class="msg-badge badge-new">✨ New</span>' : '');
+
+  const textEl = document.createElement('div');
+  textEl.className = 'msg-text';
+  textEl.textContent = text;
+
+  div.appendChild(authorEl);
+  div.appendChild(textEl);
+
+  // Reply button for moderation
+  if (!isOwner) {
+    const actions = document.createElement('div');
+    actions.className = 'msg-actions';
+    const replyBtn = document.createElement('button');
+    replyBtn.className = 'msg-action-btn';
+    replyBtn.textContent = '↩ Reply as mod';
+    replyBtn.onclick = () => {
+      const t = `Hi ${author}, we want to keep our church chat a safe, encouraging, and respectful space for everyone. Please keep comments family-friendly. Thank you! 🙏`;
+      document.getElementById('custom-input').value = t;
+      document.getElementById('custom-input').focus();
+    };
+    actions.appendChild(replyBtn);
+    div.appendChild(actions);
+  }
+
+  return div;
+}
+
+function showEmptyChat(msg) {
+  document.getElementById('chat-feed').innerHTML = `
+    <div class="empty-state">
+      <div class="empty-icon">💬</div>
+      <div>${msg}</div>
+    </div>`;
+  messageCount = 0;
+  document.getElementById('chat-count').textContent = '0 messages';
+}
+
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+}
+
+// ─────────────────────────────────────────────
+// POSTING
+// ─────────────────────────────────────────────
+async function postMessage(text) {
+  if (!liveChatId || !accessToken) {
+    alert('Not connected to a live stream.');
+    return false;
+  }
+  const url = 'https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet';
+  const body = {
+    snippet: {
+      liveChatId: liveChatId,
+      type: 'textMessageEvent',
+      textMessageDetails: { messageText: text }
+    }
+  };
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  return res.ok;
+}
+
+async function postCustom() {
+  const input = document.getElementById('custom-input');
+  const text = input.value.trim();
+  if (!text) return;
+  const btn = document.getElementById('custom-send');
+  btn.disabled = true; btn.textContent = 'Posting…';
+  const ok = await postMessage(text);
+  btn.disabled = false; btn.textContent = 'Post';
+  if (ok) { input.value = ''; }
+  else { alert('Failed to post. Check your connection and try again.'); }
+}
+
+// ─────────────────────────────────────────────
+// PLACEHOLDER MODAL
+// ─────────────────────────────────────────────
+function handleTemplateClick(text, btnEl) {
+  const placeholders = [...text.matchAll(/\\([^\]]+)\]/g)];
+  if (placeholders.length === 0) {
+    doPost(text, btnEl);
+    return;
+  }
+  pendingText = { text, btnEl };
+  renderPlaceholderModal(text, placeholders);
+  document.getElementById('placeholder-modal').classList.remove('hidden');
+}
+
+function renderPlaceholderModal(text, placeholders) {
+  document.getElementById('ph-preview').textContent = text;
+  const fields = document.getElementById('ph-fields');
+  fields.innerHTML = '';
+  const seen = new Set();
+  placeholders.forEach(m => {
+    const label = m[1];
+    if (seen.has(label)) return;
+    seen.add(label);
+    const row = document.createElement('div');
+    row.className = 'placeholder-field';
+    const lEl = document.createElement('label');
+    lEl.textContent = label;
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.placeholder = 'Enter ' + label + '…';
+    inp.dataset.placeholder = label;
+    inp.addEventListener('input', updatePreview);
+    row.appendChild(lEl);
+    row.appendChild(inp);
+    fields.appendChild(row);
+  });
+}
+
+function updatePreview() {
+  if (!pendingText) return;
+  let text = pendingText.text;
+  document.querySelectorAll('#ph-fields input').forEach(inp => {
+    const val = inp.value || ('[' + inp.dataset.placeholder + ']');
+    text = text.replaceAll('[' + inp.dataset.placeholder + ']', val);
+  });
+  document.getElementById('ph-preview').textContent = text;
+}
+
+function closePlaceholderModal() {
+  document.getElementById('placeholder-modal').classList.add('hidden');
+  pendingText = null;
+}
+
+async function confirmPost() {
+  let text = pendingText.text;
+  document.querySelectorAll('#ph-fields input').forEach(inp => {
+    if (inp.value) text = text.replaceAll('[' + inp.dataset.placeholder + ']', inp.value);
+  });
+  const btnEl = pendingText.btnEl;
+  closePlaceholderModal();
+  doPost(text, btnEl);
+}
+
+async function doPost(text, btnEl) {
+  if (btnEl) btnEl.classList.add('posting');
+  const ok = await postMessage(text);
+  if (btnEl) {
+    btnEl.classList.remove('posting');
+    if (ok) {
+      const flash = document.createElement('div');
+      flash.className = 'sent-flash';
+      flash.textContent = '✓ Sent';
+      btnEl.style.position = 'relative';
+      btnEl.appendChild(flash);
+      setTimeout(() => flash.remove(), 1300);
+    }
+  }
+  if (!ok) alert('Failed to post. Check your connection.');
+}
+
+// ─────────────────────────────────────────────
+// RENDER TEMPLATES
+// ─────────────────────────────────────────────
+function renderTemplates() {
+  const panel = document.getElementById('templates-panel');
+  // Insert before the custom block
+  const customBlock = panel.querySelector('.custom-block');
+
+  TEMPLATES.forEach((phase, pi) => {
+    const block = document.createElement('div');
+    block.className = 'phase-block open';
+
+    const header = document.createElement('div');
+    header.className = 'phase-header';
+    header.style.background = phase.bg;
+    header.style.color = phase.color;
+    header.innerHTML = `<span class="phase-icon">${phase.icon}</span><span class="phase-name">${phase.phase}</span><span class="phase-chevron">▾</span>`;
+    header.onclick = () => {
+      block.classList.toggle('open');
+    };
+
+    const body = document.createElement('div');
+    body.className = 'phase-body';
+
+    phase.items.forEach(item => {
+      const hasPlaceholders = /\[[^\]]+\]/.test(item);
+      const btn = document.createElement('button');
+      btn.className = 'template-btn';
+      btn.textContent = item;
+      if (hasPlaceholders) {
+        const badge = document.createElement('span');
+        badge.className = 'has-placeholder';
+        badge.textContent = 'fill in';
+        btn.appendChild(badge);
+      }
+      btn.onclick = () => handleTemplateClick(item, btn);
+      body.appendChild(btn);
+    });
+
+    block.appendChild(header);
+    block.appendChild(body);
+    panel.insertBefore(block, customBlock);
+  });
+}
+
+// ─────────────────────────────────────────────
+// STATUS
+// ─────────────────────────────────────────────
+function setStatus(text, active, live) {
+  document.getElementById('status-text').textContent = text;
+  const dot = document.getElementById('status-dot');
+  dot.className = 'dot' + (live ? ' live' : active ? ' connected' : '');
+}
+
+// ─────────────────────────────────────────────
+// API HELPER
+// ─────────────────────────────────────────────
+async function apiFetch(url) {
+  try {
+    const res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + accessToken } });
+    if (res.status === 401) {
+      setStatus('Session expired — reconnect', false);
+      accessToken = null;
+      return null;
+    }
+    return await res.json();
+  } catch(e) {
+    console.error(e);
+    return null;
+  }
+}
+</script>
+</body>
+</html>
